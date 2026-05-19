@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bomberman</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #1a1a2e;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      font-family: 'Segoe UI', sans-serif;
+      color: #eee;
+      overflow: hidden;
+    }
+
+    /* ── HUD ──────────────────────────────────── */
+    #hud {
+      display: none;
+      width: 100%;
+      max-width: 1200px;
+      padding: 8px 16px;
+      background: #16213e;
+      border-bottom: 2px solid #0f3460;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .player-hud {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 200px;
+    }
+    .player-hud.p2 { align-items: flex-end; }
+    .player-name { font-size: 14px; font-weight: bold; }
+    .player-name.p1 { color: #4fc3f7; }
+    .player-name.p2 { color: #ef5350; }
+    .lives { font-size: 18px; letter-spacing: 2px; }
+    .buffs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .p2 .buffs { justify-content: flex-end; }
+    .buff-badge {
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 12px;
+      padding: 2px 8px;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      white-space: nowrap;
+    }
+    .buff-badge .buff-time { font-size: 11px; opacity: 0.8; }
+    #hud-center { text-align: center; font-size: 12px; opacity: 0.6; }
+
+    /* ── CANVAS ───────────────────────────────── */
+    #canvas-wrap {
+      display: none;
+      padding: 12px;
+    }
+    #gameCanvas {
+      border-radius: 8px;
+      border: 3px solid #0f3460;
+      box-shadow: 0 0 30px rgba(79,195,247,0.2);
+      display: block;
+    }
+
+    /* ── OVERLAY SCREENS ──────────────────────── */
+    .screen {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(26,26,46,0.95);
+      z-index: 100;
+      gap: 20px;
+    }
+    .screen h1 { font-size: 52px; letter-spacing: 4px; }
+    .screen h2 { font-size: 28px; opacity: 0.85; }
+    .screen p  { font-size: 15px; opacity: 0.7; }
+
+    .btn-group { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+
+    button {
+      background: #0f3460;
+      color: #eee;
+      border: 2px solid #4fc3f7;
+      border-radius: 8px;
+      padding: 10px 24px;
+      font-size: 16px;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s;
+    }
+    button:hover  { background: #1a5276; }
+    button:active { transform: scale(0.96); }
+    button.selected { background: #1a5276; border-color: #fff; }
+    button.big { font-size: 20px; padding: 14px 40px; }
+
+    .controls-info {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px 32px;
+      font-size: 14px;
+      background: rgba(255,255,255,0.05);
+      border-radius: 8px;
+      padding: 16px 24px;
+    }
+    .controls-info span { opacity: 0.6; }
+
+    #game-over-screen h1 { font-size: 44px; }
+  </style>
+</head>
+<body>
+
+<!-- MENU SCREEN -->
+<div id="menu-screen" class="screen">
+  <h1>💣 BOMBERMAN</h1>
+  <p>2-Player Local Multiplayer</p>
+
+  <div class="btn-group" id="size-btns">
+    <button onclick="selectSize('small')">Small (13×11)</button>
+    <button onclick="selectSize('medium')" class="selected">Medium (17×13)</button>
+    <button onclick="selectSize('large')">Large (21×15)</button>
+  </div>
+
+  <button class="big" onclick="startGame()">▶ Start Game</button>
+
+  <div class="controls-info">
+    <div>
+      <strong style="color:#4fc3f7">Player 1 (Blue)</strong><br>
+      <span>Move: Arrow Keys</span><br>
+      <span>Bomb: Enter</span>
+    </div>
+    <div>
+      <strong style="color:#ef5350">Player 2 (Red)</strong><br>
+      <span>Move: W A S D</span><br>
+      <span>Bomb: Space</span>
+    </div>
+  </div>
+</div>
+
+<!-- GAME OVER SCREEN -->
+<div id="game-over-screen" class="screen" style="display:none">
+  <h1 id="go-title">Game Over</h1>
+  <h2 id="go-subtitle"></h2>
+  <button class="big" onclick="showMenu()">🏠 Main Menu</button>
+  <button class="big" onclick="startGame()">↺ Play Again</button>
+</div>
+
+<!-- HUD -->
+<div id="hud">
+  <div class="player-hud p1" id="hud-p1">
+    <div class="player-name p1">Player 1</div>
+    <div class="lives" id="lives-p1">❤️❤️❤️</div>
+    <div class="buffs" id="buffs-p1"></div>
+  </div>
+  <div id="hud-center">💣 BOMBERMAN</div>
+  <div class="player-hud p2" id="hud-p2">
+    <div class="player-name p2">Player 2</div>
+    <div class="lives" id="lives-p2">❤️❤️❤️</div>
+    <div class="buffs" id="buffs-p2"></div>
+  </div>
+</div>
+
+<!-- CANVAS -->
+<div id="canvas-wrap">
+  <canvas id="gameCanvas"></canvas>
+</div>
+
+<script>
+'use strict';
+
+// ═══════════════════════════════════════════════════════════════
+//  CONSTANTS & CONFIG
+// ═══════════════════════════════════════════════════════════════
+const TILE = 48;          // pixel size of one grid cell
+const PLAYER_RADIUS = TILE * 0.35;
+const HITBOX_HALF   = TILE * 0.33;   // half-width of collision box
+const TURN_THRESH   = 8;             // px tolerance for grid-aligned turns
+const BOMB_FUSE     = 2500;          // ms before bomb explodes
+const FLAME_LIFE    = 500;           // ms flames persist
+const INVINCIBLE_MS = 2000;          // ms of invincibility after hit
+const ITEM_CHANCE   = 0.30;
+
+const MAP_SIZES = {
+  small:  { cols: 13, rows: 11 },
+  medium: { cols: 17, rows: 13 },
+  large:  { cols: 21, rows: 15 },
+};
+
+// Tile types
+const T_EMPTY = 0;
+const T_HARD  = 1;
+const T_SOFT  = 2;
+
+// Item types
+const ITEMS = [
+  { id: 'fire',   emoji: '🔥', label: 'Fire Up',   temp: false },
+  { id: 'bomb',   emoji: '💣', label: 'Bomb Up',   temp: false },
+  { id: 'speed',  emoji: '⚡', label: 'Speed Up',  temp: true,  dur: 10000 },
+  { id: 'shield', emoji: '🛡️', label: 'Shield',    temp: true,  dur: 15000 },
+  { id: 'ghost',  emoji: '👻', label: 'Ghost',      temp: true,  dur: 8000  },
+  { id: 'remote', emoji: '📡', label: 'Remote',    temp: false, oneUse: true },
+];
+
+// ═══════════════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════════════
+let selectedSize = 'medium';
+let state = 'MENU'; // MENU | PLAYING | GAME_OVER
+
+let canvas, ctx;
+let mapCols, mapRows;
+let grid;       // 2D array [row][col] = tile type
+let items;      // Map key="r,c" -> item id string
+let bombs;      // array of bomb objects
+let flames;     // array of flame objects
+let players;    // array of 2 player objects
+let lastTime = 0;
+let animId;
+
+// Input state
+const keys = {};
+
+// ═══════════════════════════════════════════════════════════════
+//  MENU HELPERS
+// ═══════════════════════════════════════════════════════════════
+function selectSize(s) {
+  selectedSize = s;
+  document.querySelectorAll('#size-btns button').forEach(b => b.classList.remove('selected'));
+  event.target.classList.add('selected');
+}
+
+function showMenu() {
+  state = 'MENU';
+  cancelAnimationFrame(animId);
+  document.getElementById('menu-screen').style.display = 'flex';
+  document.getElementById('game-over-screen').style.display = 'none';
+  document.getElementById('hud').style.display = 'none';
+  document.getElementById('canvas-wrap').style.display = 'none';
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  GAME INIT
+// ═══════════════════════════════════════════════════════════════
+function startGame() {
+  document.getElementById('menu-screen').style.display = 'none';
+  document.getElementById('game-over-screen').style.display = 'none';
+  document.getElementById('hud').style.display = 'flex';
+  document.getElementById('canvas-wrap').style.display = 'block';
+
+  const sz = MAP_SIZES[selectedSize];
+  mapCols = sz.cols;
+  mapRows = sz.rows;
+
+  canvas = document.getElementById('gameCanvas');
+  canvas.width  = mapCols * TILE;
+  canvas.height = mapRows * TILE;
+  ctx = canvas.getContext('2d');
+
+  generateMap();
+  initPlayers();
+  bombs  = [];
+  flames = [];
+
+  state = 'PLAYING';
+  lastTime = performance.now();
+  cancelAnimationFrame(animId);
+  // Focus canvas so it receives keyboard events reliably
+  canvas.setAttribute('tabindex', '0');
+  canvas.focus({ preventScroll: true });
+  animId = requestAnimationFrame(loop);
+}
+
+// ── MAP GENERATION ──────────────────────────────────────────────
+function generateMap() {
+  grid  = [];
+  items = new Map();
+
+  for (let r = 0; r < mapRows; r++) {
+    grid[r] = [];
+    for (let c = 0; c < mapCols; c++) {
+      if (r === 0 || r === mapRows-1 || c === 0 || c === mapCols-1) {
+        grid[r][c] = T_HARD; // border
+      } else if (r % 2 === 0 && c % 2 === 0) {
+        grid[r][c] = T_HARD; // internal pillars
+      } else {
+        grid[r][c] = T_EMPTY;
+      }
+    }
+  }
+
+  // Clear spawn corners (3x3 around each corner start)
+  const corners = getCorners();
+  const clearCells = new Set();
+  corners.forEach(([cr, cc]) => {
+    for (let dr = -1; dr <= 1; dr++)
+      for (let dc = -1; dc <= 1; dc++) {
+        const r = cr+dr, c = cc+dc;
+        if (r>0 && r<mapRows-1 && c>0 && c<mapCols-1)
+          clearCells.add(`${r},${c}`);
+      }
+  });
+
+  // Fill soft walls randomly
+  for (let r = 1; r < mapRows-1; r++) {
+    for (let c = 1; c < mapCols-1; c++) {
+      if (grid[r][c] !== T_EMPTY) continue;
+      if (clearCells.has(`${r},${c}`)) continue;
+      if (Math.random() < 0.6) grid[r][c] = T_SOFT;
+    }
+  }
+}
+
+function getCorners() {
+  return [
+    [1, 1],
+    [1, mapCols-2],
+    [mapRows-2, 1],
+    [mapRows-2, mapCols-2],
+  ];
+}
+
+// ── PLAYER INIT ─────────────────────────────────────────────────
+function initPlayers() {
+  const corners = getCorners();
+  players = [
+    makePlayer(0, corners[0]),
+    makePlayer(1, corners[3]),
+  ];
+}
+
+function makePlayer(idx, [startRow, startCol]) {
+  return {
+    idx,
+    x: startCol * TILE + TILE/2,
+    y: startRow * TILE + TILE/2,
+    startRow, startCol,
+    color:  idx === 0 ? '#4fc3f7' : '#ef5350',
+    speed:  3.5,     // px per frame at 60fps -> tiles/s ~ 4.4
+    lives:  3,
+    power:  2,
+    bombLimit: 1,
+    activeBombs: 0,
+    buffs: {},       // id -> {endTime, ...}
+    hasRemote: false,
+    remoteBomb: null,  // ref to placed remote bomb
+    dx: 0, dy: 0,    // current movement direction
+    lastDir: 'none', // last axis pressed: 'h'|'v'|'none' for diagonal priority
+    alive: true,
+    invincibleUntil: 0,
+    dead: false,
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  GAME LOOP
+// ═══════════════════════════════════════════════════════════════
+function loop(ts) {
+  const dt = Math.min(ts - lastTime, 50); // cap delta to 50ms
+  lastTime = ts;
+
+  update(dt, ts);
+  render(ts);
+  updateHUD(ts);
+
+  if (state === 'PLAYING') {
+    animId = requestAnimationFrame(loop);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  UPDATE
+// ═══════════════════════════════════════════════════════════════
+function update(dt, ts) {
+  handleInput(ts);
+  updatePlayers(dt, ts);
+  updateBombs(ts);
+  updateFlames(ts);
+  checkItems();
+  checkWinCondition(ts);
+}
+
+// ── INPUT ───────────────────────────────────────────────────────
+const P1_KEYS = { up:'ArrowUp', down:'ArrowDown', left:'ArrowLeft', right:'ArrowRight', bomb:'Enter' };
+const P2_KEYS = { up:'KeyW',    down:'KeyS',      left:'KeyA',     right:'KeyD',       bomb:'Space' };
+
+function handleInput(ts) {
+  [players[0], players[1]].forEach((p, i) => {
+    if (!p.alive) return;
+    const K = i === 0 ? P1_KEYS : P2_KEYS;
+    const speed = p.speed * (p.buffs.speed ? 1.5 : 1.0);
+
+    const pressH = keys[K.left] || keys[K.right];
+    const pressV = keys[K.up]   || keys[K.down];
+
+    // Update last-pressed axis so diagonal resolves correctly
+    if (pressH && !pressV) p.lastDir = 'h';
+    if (pressV && !pressH) p.lastDir = 'v';
+    // If neither or both, keep lastDir
+
+    let wantDx = 0, wantDy = 0;
+    if (keys[K.up])    wantDy = -1;
+    if (keys[K.down])  wantDy =  1;
+    if (keys[K.left])  wantDx = -1;
+    if (keys[K.right]) wantDx =  1;
+
+    // Resolve diagonal: use last-pressed axis priority
+    if (wantDx !== 0 && wantDy !== 0) {
+      if (p.lastDir === 'h') wantDy = 0;
+      else                   wantDx = 0;
+    }
+
+    p.dx = wantDx * speed;
+    p.dy = wantDy * speed;
+  });
+}
+
+// ── PLAYERS ─────────────────────────────────────────────────────
+function updatePlayers(dt, ts) {
+  const factor = dt / (1000/60);
+
+  players.forEach(p => {
+    if (!p.alive) return;
+
+    // Expire buffs
+    ['speed','shield','ghost'].forEach(id => {
+      if (p.buffs[id] && ts > p.buffs[id].endTime) {
+        delete p.buffs[id];
+      }
+    });
+
+    const ghost = !!p.buffs.ghost;
+    const mx = p.dx * factor;
+    const my = p.dy * factor;
+
+    // Try move
+    if (mx !== 0 || my !== 0) {
+      movePlayer(p, mx, my, ghost);
+    }
+  });
+}
+
+function movePlayer(p, mx, my, ghost) {
+  const nx = p.x + mx;
+  const ny = p.y + my;
+
+  // Sliding collision: try X then Y
+  if (!collidesWithWall(nx, p.y, ghost) && !collidesWithBomb(nx, p.y, p)) {
+    p.x = nx;
+  } else if (mx !== 0) {
+    // Snap to grid to assist turning around corners
+    const gridY = Math.round(p.y / TILE) * TILE;
+    if (Math.abs(p.y - gridY) < TURN_THRESH) p.y = gridY;
+  }
+
+  if (!collidesWithWall(p.x, ny, ghost) && !collidesWithBomb(p.x, ny, p)) {
+    p.y = ny;
+  } else if (my !== 0) {
+    const gridX = Math.round(p.x / TILE) * TILE;
+    if (Math.abs(p.x - gridX) < TURN_THRESH) p.x = gridX;
+  }
+}
+
+function collidesWithWall(px, py, ghost) {
+  const corners = playerCorners(px, py);
+  for (const [cx, cy] of corners) {
+    const c = Math.floor(cx / TILE);
+    const r = Math.floor(cy / TILE);
+    if (r < 0 || r >= mapRows || c < 0 || c >= mapCols) return true;
+    const t = grid[r][c];
+    if (t === T_HARD) return true;
+    if (t === T_SOFT && !ghost) return true;
+  }
+  return false;
+}
+
+function collidesWithBomb(px, py, player) {
+  // Players can walk through a bomb they just placed (until they leave the cell)
+  const corners = playerCorners(px, py);
+  for (const b of bombs) {
+    if (b.placedBy === player.idx && b.walkThrough) continue;
+    const bx1 = b.col * TILE + 4, by1 = b.row * TILE + 4;
+    const bx2 = bx1 + TILE - 8,   by2 = by1 + TILE - 8;
+    for (const [cx, cy] of corners) {
+      if (cx >= bx1 && cx <= bx2 && cy >= by1 && cy <= by2) return true;
+    }
+  }
+  return false;
+}
+
+function playerCorners(px, py) {
+  const h = HITBOX_HALF;
+  return [
+    [px-h, py-h],
+    [px+h, py-h],
+    [px-h, py+h],
+    [px+h, py+h],
+  ];
+}
+
+// ── BOMBS ───────────────────────────────────────────────────────
+// Called on keydown for bomb key
+function tryPlaceBomb(playerIdx) {
+  const p = players[playerIdx];
+  if (!p.alive) return;
+
+  // Remote: if player has a remote bomb placed, detonate it
+  if (p.hasRemote && p.remoteBomb) {
+    triggerBomb(p.remoteBomb, performance.now());
+    p.remoteBomb = null;
+    p.hasRemote = false;
+    return;
+  }
+
+  if (p.activeBombs >= p.bombLimit) return;
+
+  const col = Math.round((p.x - TILE/2) / TILE);
+  const row = Math.round((p.y - TILE/2) / TILE);
+
+  // No bomb already there
+  if (bombs.find(b => b.row === row && b.col === col)) return;
+
+  const isRemote = p.buffs.remote;
+  const bomb = {
+    row, col,
+    power: p.power,
+    placedBy: playerIdx,
+    explodeAt: isRemote ? Infinity : performance.now() + BOMB_FUSE,
+    walkThrough: true,
+    isRemote,
+  };
+  bombs.push(bomb);
+  p.activeBombs++;
+
+  if (isRemote) {
+    p.remoteBomb = bomb;
+    p.hasRemote = true;
+    delete p.buffs.remote;
+  }
+
+  // Release walk-through once player leaves the cell
+  scheduleWalkThroughRelease(bomb, p);
+}
+
+function scheduleWalkThroughRelease(bomb, player) {
+  // Poll each frame; easier than timeout
+  bomb._releaseCheck = true;
+}
+
+function updateBombs(ts) {
+  // Release walkThrough only when the player's hitbox has FULLY cleared the bomb cell.
+  // We reuse the same collision test: if collidesWithBomb would return false even
+  // with walkThrough disabled, the player has truly left — safe to solidify.
+  bombs.forEach(b => {
+    if (b.walkThrough && b._releaseCheck) {
+      const p = players[b.placedBy];
+      // Temporarily pretend walkThrough is false and test collision
+      b.walkThrough = false;
+      const stillOverlaps = collidesWithBomb(p.x, p.y, p);
+      if (stillOverlaps) {
+        // Player hitbox still touches the bomb — keep walkThrough on
+        b.walkThrough = true;
+      }
+      // If stillOverlaps is false, walkThrough stays false (player fully cleared)
+    }
+    // Fuse expired
+    if (ts >= b.explodeAt) {
+      triggerBomb(b, ts);
+    }
+  });
+}
+
+function triggerBomb(bomb, ts) {
+  if (bomb._exploded) return;
+  bomb._exploded = true;
+
+  const { row, col, power } = bomb;
+  const newFlames = [];
+
+  // Center
+  newFlames.push({ row, col, expiresAt: ts + FLAME_LIFE });
+
+  // 4 directions
+  const dirs = [[0,1],[0,-1],[1,0],[-1,0]];
+  dirs.forEach(([dr, dc]) => {
+    for (let i = 1; i <= power; i++) {
+      const r = row + dr*i, c = col + dc*i;
+      if (r<0||r>=mapRows||c<0||c>=mapCols) break;
+      if (grid[r][c] === T_HARD) break;
+      newFlames.push({ row: r, col: c, expiresAt: ts + FLAME_LIFE });
+      if (grid[r][c] === T_SOFT) {
+        destroySoftWall(r, c);
+        break; // explosion stops after destroying soft wall
+      }
+    }
+  });
+
+  flames.push(...newFlames);
+
+  // Remove bomb
+  const idx = bombs.indexOf(bomb);
+  if (idx >= 0) bombs.splice(idx, 1);
+  players[bomb.placedBy].activeBombs = Math.max(0, players[bomb.placedBy].activeBombs - 1);
+  if (players[bomb.placedBy].remoteBomb === bomb) {
+    players[bomb.placedBy].remoteBomb = null;
+    players[bomb.placedBy].hasRemote = false;
+  }
+
+  // Chain explosions: any bomb caught in flame
+  newFlames.forEach(f => {
+    bombs.forEach(b => {
+      if (b.row === f.row && b.col === f.col && !b._exploded) {
+        triggerBomb(b, ts);
+      }
+    });
+  });
+
+  // Hit players
+  newFlames.forEach(f => {
+    players.forEach(p => {
+      if (!p.alive) return;
+      const pr = Math.floor(p.y / TILE), pc = Math.floor(p.x / TILE);
+      if (pr === f.row && pc === f.col) {
+        hitPlayer(p, ts);
+      }
+    });
+  });
+}
+
+function destroySoftWall(r, c) {
+  grid[r][c] = T_EMPTY;
+  // Maybe spawn item
+  if (Math.random() < ITEM_CHANCE) {
+    const item = ITEMS[Math.floor(Math.random() * ITEMS.length)];
+    items.set(`${r},${c}`, item.id);
+  }
+}
+
+// ── FLAMES ──────────────────────────────────────────────────────
+function updateFlames(ts) {
+  // Expire flames
+  flames = flames.filter(f => ts < f.expiresAt);
+
+  // Check player damage from persistent flame
+  flames.forEach(f => {
+    players.forEach(p => {
+      if (!p.alive) return;
+      const pr = Math.floor(p.y / TILE), pc = Math.floor(p.x / TILE);
+      if (pr === f.row && pc === f.col) {
+        hitPlayer(p, performance.now());
+      }
+    });
+  });
+}
+
+// ── PLAYER HIT ──────────────────────────────────────────────────
+function hitPlayer(p, ts) {
+  if (ts < p.invincibleUntil) return;
+  if (p.buffs.shield) {
+    delete p.buffs.shield;
+    p.invincibleUntil = ts + 500; // brief invincibility after shield absorb
+    return;
+  }
+  p.lives--;
+  if (p.lives <= 0) {
+    p.alive = false;
+    p.dead = true;
+  } else {
+    respawnPlayer(p, ts);
+  }
+}
+
+function respawnPlayer(p, ts) {
+  p.x = p.startCol * TILE + TILE/2;
+  p.y = p.startRow * TILE + TILE/2;
+  p.invincibleUntil = ts + INVINCIBLE_MS;
+  p.dx = 0; p.dy = 0;
+}
+
+// ── ITEMS ───────────────────────────────────────────────────────
+function checkItems() {
+  players.forEach(p => {
+    if (!p.alive) return;
+    const r = Math.floor(p.y / TILE);
+    const c = Math.floor(p.x / TILE);
+    const key = `${r},${c}`;
+    const itemId = items.get(key);
+    if (!itemId) return;
+    // Check player center is close enough to cell center
+    const cx = c * TILE + TILE/2, cy = r * TILE + TILE/2;
+    if (Math.abs(p.x - cx) < TILE*0.45 && Math.abs(p.y - cy) < TILE*0.45) {
+      applyItem(p, itemId, performance.now());
+      items.delete(key);
+    }
+  });
+}
+
+function applyItem(p, itemId, ts) {
+  switch (itemId) {
+    case 'fire':   p.power++; break;
+    case 'bomb':   p.bombLimit++; break;
+    case 'speed':  p.buffs.speed  = { endTime: ts + 10000 }; break;
+    case 'shield': p.buffs.shield = { endTime: ts + 15000 }; break;
+    case 'ghost':  p.buffs.ghost  = { endTime: ts +  8000 }; break;
+    case 'remote': p.buffs.remote = true; break; // flag for next bomb
+  }
+}
+
+// ── WIN CONDITION ────────────────────────────────────────────────
+function checkWinCondition(ts) {
+  const alive = players.filter(p => p.alive);
+  if (alive.length === 2) return; // both alive
+  state = 'GAME_OVER';
+  cancelAnimationFrame(animId);
+
+  // Render one final frame
+  render(ts);
+
+  const goTitle    = document.getElementById('go-title');
+  const goSubtitle = document.getElementById('go-subtitle');
+  if (alive.length === 0) {
+    goTitle.textContent = '🤝 Draw!';
+    goSubtitle.textContent = 'Both players eliminated';
+  } else {
+    const w = alive[0];
+    goTitle.style.color = w.color;
+    goTitle.textContent = `Player ${w.idx+1} Wins! 🏆`;
+    goSubtitle.textContent = `Player ${w.idx === 0 ? 2 : 1} has been eliminated`;
+  }
+
+  setTimeout(() => {
+    document.getElementById('game-over-screen').style.display = 'flex';
+  }, 800);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  RENDER
+// ═══════════════════════════════════════════════════════════════
+function render(ts) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  drawMap();
+  drawItems();
+  drawFlames();
+  drawBombs(ts);
+  drawPlayers(ts);
+}
+
+// ── MAP ──────────────────────────────────────────────────────────
+function drawMap() {
+  for (let r = 0; r < mapRows; r++) {
+    for (let c = 0; c < mapCols; c++) {
+      const x = c * TILE, y = r * TILE;
+      switch (grid[r][c]) {
+        case T_EMPTY:
+          ctx.fillStyle = r%2===0 && c%2===0 ? '#1e2a3a' : '#1a2332';
+          ctx.fillRect(x, y, TILE, TILE);
+          break;
+        case T_HARD:
+          ctx.fillStyle = '#2d3748';
+          ctx.fillRect(x, y, TILE, TILE);
+          ctx.fillStyle = '#4a5568';
+          ctx.fillRect(x+2, y+2, TILE-4, TILE-4);
+          break;
+        case T_SOFT:
+          ctx.fillStyle = '#7b4a2d';
+          ctx.fillRect(x, y, TILE, TILE);
+          ctx.fillStyle = '#9b6a4d';
+          ctx.fillRect(x+3, y+3, TILE-6, TILE-6);
+          // Brick pattern lines
+          ctx.strokeStyle = '#6b3a1d';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x, y+TILE/2); ctx.lineTo(x+TILE, y+TILE/2);
+          ctx.moveTo(x+TILE/2, y); ctx.lineTo(x+TILE/2, y+TILE/2);
+          ctx.stroke();
+          break;
+      }
+      // Grid line
+      ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+      ctx.lineWidth = 0.5;
+      ctx.strokeRect(x, y, TILE, TILE);
+    }
+  }
+}
+
+// ── ITEMS ────────────────────────────────────────────────────────
+function drawItems() {
+  ctx.font = `${TILE * 0.55}px serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  items.forEach((itemId, key) => {
+    const [r, c] = key.split(',').map(Number);
+    const item = ITEMS.find(i => i.id === itemId);
+    if (!item) return;
+    ctx.fillStyle = 'rgba(255,255,150,0.2)';
+    ctx.fillRect(c*TILE+4, r*TILE+4, TILE-8, TILE-8);
+    ctx.fillText(item.emoji, c*TILE + TILE/2, r*TILE + TILE/2 + 2);
+  });
+}
+
+// ── FLAMES ───────────────────────────────────────────────────────
+function drawFlames() {
+  flames.forEach(f => {
+    const x = f.col * TILE, y = f.row * TILE;
+    // Glow
+    const grad = ctx.createRadialGradient(
+      x+TILE/2, y+TILE/2, 2,
+      x+TILE/2, y+TILE/2, TILE*0.7
+    );
+    grad.addColorStop(0, 'rgba(255,220,50,0.9)');
+    grad.addColorStop(0.5, 'rgba(255,100,0,0.7)');
+    grad.addColorStop(1, 'rgba(200,0,0,0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, TILE, TILE);
+
+    ctx.fillStyle = 'rgba(255,200,50,0.6)';
+    ctx.fillRect(x+6, y+6, TILE-12, TILE-12);
+  });
+}
+
+// ── BOMBS ─────────────────────────────────────────────────────────
+function drawBombs(ts) {
+  bombs.forEach(b => {
+    const x = b.col * TILE + TILE/2;
+    const y = b.row * TILE + TILE/2;
+    const frac = b.isRemote ? 0.5 : Math.max(0, (b.explodeAt - ts) / BOMB_FUSE);
+    const pulseFactor = 1 + 0.08 * Math.sin(ts / 150);
+    const r = TILE * 0.38 * pulseFactor;
+
+    // Body
+    ctx.fillStyle = b.isRemote ? '#7b2d8b' : '#2d2d2d';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle = b.isRemote ? '#e040fb' : '#555';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Shine
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    ctx.beginPath();
+    ctx.arc(x - r*0.3, y - r*0.3, r*0.3, 0, Math.PI*2);
+    ctx.fill();
+
+    // Wick
+    ctx.strokeStyle = b.isRemote ? '#e040fb' : '#888';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + r*0.4, y - r*0.6);
+    ctx.quadraticCurveTo(x + r*0.8, y - r*1.1, x + r*0.5, y - r*1.3);
+    ctx.stroke();
+
+    // Fuse spark (flicker)
+    if (!b.isRemote && ts % 300 < 200) {
+      ctx.fillStyle = '#ffdd00';
+      ctx.beginPath();
+      ctx.arc(x + r*0.5, y - r*1.35, 3, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    // Timer ring
+    if (!b.isRemote) {
+      ctx.strokeStyle = frac > 0.4 ? '#4fc3f7' : frac > 0.2 ? '#ffa726' : '#ef5350';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, r + 5, -Math.PI/2, -Math.PI/2 + Math.PI*2*frac);
+      ctx.stroke();
+    } else {
+      // Remote indicator
+      ctx.strokeStyle = '#e040fb';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([3,3]);
+      ctx.beginPath();
+      ctx.arc(x, y, r + 5, 0, Math.PI*2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  });
+}
+
+// ── PLAYERS ──────────────────────────────────────────────────────
+function drawPlayers(ts) {
+  players.forEach(p => {
+    if (!p.alive) return;
+
+    // Blink when invincible
+    if (ts < p.invincibleUntil && Math.floor(ts / 100) % 2 === 0) return;
+
+    const r = PLAYER_RADIUS;
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + r*0.8, r*0.7, r*0.25, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // Body circle
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI*2);
+    ctx.fill();
+
+    // Ghost tint
+    if (p.buffs.ghost) {
+      ctx.fillStyle = 'rgba(200,200,255,0.3)';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    // Outline
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI*2);
+    ctx.stroke();
+
+    // Player number
+    ctx.fillStyle = '#fff';
+    ctx.font = `bold ${r*0.9}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(p.idx + 1, p.x, p.y + 1);
+
+    // Active buff icons above player
+    drawPlayerBuffIcons(p, ts);
+  });
+}
+
+function drawPlayerBuffIcons(p, ts) {
+  const tempBuffs = ['speed','shield','ghost'].filter(id => p.buffs[id]);
+  if (p.hasRemote) tempBuffs.push('remote_active');
+
+  if (tempBuffs.length === 0) return;
+
+  const iconSize = 14;
+  const totalW = tempBuffs.length * (iconSize + 2);
+  const startX = p.x - totalW/2;
+  const iconY = p.y - PLAYER_RADIUS - 14;
+
+  ctx.font = `${iconSize}px serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  tempBuffs.forEach((id, i) => {
+    const emojiMap = { speed:'⚡', shield:'🛡️', ghost:'👻', remote_active:'📡' };
+    ctx.fillText(emojiMap[id] || '?', startX + i * (iconSize + 4) + iconSize/2, iconY);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  HUD UPDATE
+// ═══════════════════════════════════════════════════════════════
+function updateHUD(ts) {
+  players.forEach((p, i) => {
+    // Lives
+    const livesEl = document.getElementById(`lives-p${i+1}`);
+    livesEl.textContent = '❤️'.repeat(Math.max(0, p.lives));
+    if (!p.alive && p.lives <= 0) {
+      livesEl.textContent = '💀 Eliminated';
+    }
+
+    // Buffs
+    const buffsEl = document.getElementById(`buffs-p${i+1}`);
+    buffsEl.innerHTML = '';
+
+    const emojiMap = { speed:'⚡', shield:'🛡️', ghost:'👻' };
+    ['speed','shield','ghost'].forEach(id => {
+      if (!p.buffs[id]) return;
+      const remaining = ((p.buffs[id].endTime - ts) / 1000).toFixed(1);
+      const badge = document.createElement('div');
+      badge.className = 'buff-badge';
+      badge.innerHTML = `${emojiMap[id]} <span class="buff-time">${remaining}s</span>`;
+      buffsEl.appendChild(badge);
+    });
+
+    // Permanent upgrades as badges
+    if (p.power > 2) {
+      const b = document.createElement('div');
+      b.className = 'buff-badge';
+      b.textContent = `🔥×${p.power}`;
+      buffsEl.appendChild(b);
+    }
+    if (p.bombLimit > 1) {
+      const b = document.createElement('div');
+      b.className = 'buff-badge';
+      b.textContent = `💣×${p.bombLimit}`;
+      buffsEl.appendChild(b);
+    }
+    if (p.hasRemote) {
+      const b = document.createElement('div');
+      b.className = 'buff-badge';
+      b.textContent = '📡 Remote';
+      buffsEl.appendChild(b);
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  INPUT HANDLERS
+// ═══════════════════════════════════════════════════════════════
+const PREVENT_KEYS = new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','Enter','KeyW','KeyA','KeyS','KeyD']);
+
+document.addEventListener('keydown', e => {
+  if (PREVENT_KEYS.has(e.code)) e.preventDefault();
+  keys[e.code] = true;
+
+  // Update lastDir immediately on keydown so axis priority is responsive
+  if (state === 'PLAYING') {
+    // P1 axis tracking
+    if (['ArrowLeft','ArrowRight'].includes(e.code)) players[0].lastDir = 'h';
+    if (['ArrowUp','ArrowDown'].includes(e.code))    players[0].lastDir = 'v';
+    // P2 axis tracking
+    if (['KeyA','KeyD'].includes(e.code)) players[1].lastDir = 'h';
+    if (['KeyW','KeyS'].includes(e.code)) players[1].lastDir = 'v';
+
+    if (e.code === 'Enter') tryPlaceBomb(0);
+    if (e.code === 'Space') tryPlaceBomb(1);
+  }
+}, true);  // use capture=true so we intercept before any focused element
+
+document.addEventListener('keyup', e => {
+  keys[e.code] = false;
+}, true);
+
+// ═══════════════════════════════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════════════════════════════
+// App starts at MENU state; the overlay is visible by default.
+</script>
+</body>
+</html>
